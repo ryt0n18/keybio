@@ -6,7 +6,7 @@
     web/i18n/guides/            guías (artículos) de los idiomas que las tienen: <idioma>.json con
                                 los textos de alrededor y <idioma>/<dirección>.html con cada guía
     web/public/                 resultado: el español en la raíz y el resto en /<idioma>/, más
-                                robots.txt, sitemap.xml y, con anuncios, ads.txt
+                                robots.txt, sitemap.xml, sitemap.txt y, con anuncios, ads.txt
 
 Marcas de las plantillas:
 
@@ -473,22 +473,33 @@ def render_guides(catalogs: dict[str, dict], guides: dict) -> dict[Path, str]:
     return out
 
 
-# --- robots.txt, sitemap.xml y ads.txt -------------------------------------------------------------
+# --- robots.txt, sitemaps y ads.txt ---------------------------------------------------------------
 
-def sitemap(guides: dict) -> str:
+def sitemap_entries(guides: dict) -> list[tuple[str, str | None]]:
+    """Direcciones públicas que se indexan, con la fecha de su último cambio (o None)."""
     entries = [(url(c, p), None) for _, p, indexed in PAGES if indexed for c, _, _ in LANGUAGES]
     for code, data in guides.items():
         entries.append((guide_url(code, guides), max(g["updated"] for g in data["items"])))
         entries += [(guide_url(code, guides, g["slug"]), g["updated"]) for g in data["items"]]
+    return entries
+
+
+def sitemap(guides: dict) -> str:
     rows = "".join(f"  <url><loc>{SITE_URL}{u}</loc>" + (f"<lastmod>{d}</lastmod>" if d else "") + "</url>\n"
-                   for u, d in entries)
+                   for u, d in sitemap_entries(guides))
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + rows + "</urlset>\n")
 
 
+def sitemap_txt(guides: dict) -> str:
+    """El mismo sitemap en texto plano (una dirección por línea), que Google también admite:
+    otra vía por si se le atasca el XML («No se ha podido obtener» en Search Console)."""
+    return "".join(f"{SITE_URL}{u}\n" for u, _ in sitemap_entries(guides))
+
+
 def robots() -> str:
     return ("# Generado por web/i18n/build.py\nUser-agent: *\nDisallow: /api/\nAllow: /\n\n"
-            f"Sitemap: {SITE_URL}/sitemap.xml\n")
+            f"Sitemap: {SITE_URL}/sitemap.xml\nSitemap: {SITE_URL}/sitemap.txt\n")
 
 
 def ads_txt() -> str:
@@ -518,6 +529,7 @@ def build() -> dict[Path, str]:
         raise BuildError("Textos de página que no usa ninguna plantilla: " + ", ".join(sorted(unused)))
     out.update(render_guides(catalogs, guides))
     out[PUBLIC / "sitemap.xml"] = sitemap(guides)
+    out[PUBLIC / "sitemap.txt"] = sitemap_txt(guides)
     out[PUBLIC / "robots.txt"] = robots()
     if INDEXNOW_KEY:
         out[PUBLIC / f"{INDEXNOW_KEY}.txt"] = INDEXNOW_KEY + "\n"
